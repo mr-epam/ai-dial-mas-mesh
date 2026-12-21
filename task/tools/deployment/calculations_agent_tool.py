@@ -19,11 +19,11 @@ class CalculationsAgentTool(BaseAgentTool):
 
     @property
     def name(self) -> str:
-        return "calculations_agent"
+        return "Calculations Agent"
 
     @property
     def description(self) -> str:
-        return "Agent for performing calculations."
+        return "Agent for performing calculations. Primary goal is to work with calculations. Capable to make plotly graphics and chart bars. Equipped with: Python Code Interpreter (via MCP), and Simple calculator."
 
     @property
     def parameters(self) -> dict[str, Any]:

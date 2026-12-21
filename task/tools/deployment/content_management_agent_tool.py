@@ -18,11 +18,11 @@ class ContentManagementAgentTool(BaseAgentTool):
 
     @property
     def name(self) -> str:
-        return "content_management_agent"
+        return "Content Management Agent"
 
     @property
     def description(self) -> str:
-        return "Agent for managing content."
+        return "Agent for managing content. Equipped with: Files content extractor and RAG search (supports PDF, TXT, CSV files)."
 
     @property
     def parameters(self) -> dict[str, Any]:

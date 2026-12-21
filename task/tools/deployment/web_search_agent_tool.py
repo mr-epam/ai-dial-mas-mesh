@@ -18,11 +18,11 @@ class WebSearchAgentTool(BaseAgentTool):
 
     @property
     def name(self) -> str:
-        return "web_search_agent"
+        return "WEB Search Agent"
 
     @property
     def description(self) -> str:
-        return "Agent for performing web searches."
+        return "Agent for performing web searches. Performs research in WEB based on the user request. Equipped with: WEB search (DuckDuckGo via MCP) and is able to fetch WEB pages content"
 
     @property
     def parameters(self) -> dict[str, Any]:
