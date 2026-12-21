@@ -26,4 +26,51 @@ from task.utils.constants import DIAL_ENDPOINT, DEPLOYMENT_NAME
 #    the CalculationsApplication
 # 5. Add starter with DIALApp, port is 5001 (see core config)
 
-raise NotImplementedError()
+# raise NotImplementedError()
+
+class CalculationsApplication(ChatCompletion):
+    def __init__(self):
+        self.tools: list[BaseTool] = []
+
+    async def _create_tools(self) -> list[BaseTool]:
+        tools: list[BaseTool] = []
+        tools.extend([
+            SimpleCalculatorTool(),
+            ContentManagementAgentTool(endpoint=DIAL_ENDPOINT),
+            WebSearchAgentTool(endpoint=DIAL_ENDPOINT),
+        ])
+        py_interpreter_mcp_url = os.getenv('PYTHON_CODE_INTERPRETER_MCP_URL', "http://localhost:8050/mcp")
+        tools.append(await PythonCodeInterpreterTool.create(
+                mcp_url=py_interpreter_mcp_url,
+                tool_name="execute_code",
+                dial_endpoint=DIAL_ENDPOINT
+            )
+        )
+        return tools
+
+    async def chat_completion(self, request: Request, response: Response) -> None:
+        if not self.tools:
+            self.tools = await self._create_tools()
+
+        with response.create_single_choice() as choice:
+            agent = CalculationsAgent(
+                endpoint=DIAL_ENDPOINT,
+                tools=self.tools
+            )
+            await agent.handle_request(
+                choice=choice,
+                deployment_name=DEPLOYMENT_NAME,
+                request=request,
+                response=response
+            )
+
+app = DIALApp()
+agent_app = CalculationsApplication()
+
+app.add_chat_completion(
+    deployment_name="calculations-agent",
+    impl=agent_app
+)
+
+if __name__ == "__main__":
+    uvicorn.run(app, port=5001, host="0.0.0.0")
