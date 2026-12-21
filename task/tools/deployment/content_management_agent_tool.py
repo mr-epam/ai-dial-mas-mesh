@@ -1,7 +1,6 @@
 from typing import Any
 
 from task.tools.deployment.base_agent_tool import BaseAgentTool
-from task.utils.constants import DEPLOYMENT_NAME
 
 class ContentManagementAgentTool(BaseAgentTool):
 
@@ -15,7 +14,7 @@ class ContentManagementAgentTool(BaseAgentTool):
     
     @property
     def deployment_name(self) -> str:
-        return DEPLOYMENT_NAME
+        return "content-management-agent"
 
     @property
     def name(self) -> str:
@@ -28,6 +27,14 @@ class ContentManagementAgentTool(BaseAgentTool):
     @property
     def parameters(self) -> dict[str, Any]:
         return {
-            "prompt": {"type": "string", "required": True},
-            "propagate_history": {"type": "boolean", "required": False}
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string", "description": "The request to the agent."},
+                "propagate_history": {
+                    "type": "boolean",
+                    "description": "Whether to propagate the history of communication with this agent.",
+                    "default": False,
+                },
+            },
+            "required": ["prompt"],
         }
