@@ -27,21 +27,46 @@ _DDG_MCP_URL = os.getenv('DDG_MCP_URL', "http://localhost:8051/mcp")
 # 5. Add starter with DIALApp, port is 5003 (see core config)
 
 class WebSearchApplication(ChatCompletion):
+
     def __init__(self):
         self.tools: list[BaseTool] = []
-        self.tools.extend([
-            MCPTool(endpoint=_DDG_MCP_URL),
+
+    async def _get_mcp_tools(self, url: str) -> list[BaseTool]:
+        tools: list[BaseTool] = []
+        mcp_client = await MCPClient.create(url)
+
+        mcp_tools = await mcp_client.get_tools()
+        for mcp_tool in mcp_tools:
+            tools.append(
+                MCPTool(client=mcp_client, mcp_tool_model=mcp_tool)
+            )
+
+        print("\nAvailable remote MCP Tools:")
+        for tool in mcp_tools:
+            # print(json.dumps(tool, indent=2))
+            print(tool)
+        
+        return tools
+    
+    async def _create_tools(self) -> list[BaseTool]:
+        tools: list[BaseTool] = []
+        tools.extend([
             CalculationsAgentTool(endpoint=DIAL_ENDPOINT),
             ContentManagementAgentTool(endpoint=DIAL_ENDPOINT),
         ])
-        self.agent = WebSearchAgent(
-            endpoint=DIAL_ENDPOINT,
-            tools=self.tools
-        )
+        tools.extend(await self._get_mcp_tools(_DDG_MCP_URL))
+        return tools
 
     async def chat_completion(self, request: Request, response: Response) -> None:
+        if not self.tools:
+            self.tools = await self._create_tools()
+
         with response.create_single_choice() as choice:
-            await self.agent.handle_request(
+            agent = WebSearchAgent(
+                endpoint=DIAL_ENDPOINT,
+                tools=self.tools
+            )
+            await agent.handle_request(
                 choice=choice,
                 deployment_name=DEPLOYMENT_NAME,
                 request=request,
