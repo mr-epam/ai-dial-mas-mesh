@@ -4,12 +4,12 @@ from copy import deepcopy
 from typing import Any
 
 from aidial_client import AsyncDial
-from aidial_sdk.chat_completion import Message, Role, CustomContent, Stage, Attachment
-from pydantic import StrictStr
+from aidial_sdk.chat_completion import Attachment, CustomContent, Message, Role
 
 from task.tools.base_tool import BaseTool
 from task.tools.models import ToolCallParams
-from task.utils.stage import StageProcessor
+
+API_VERSION = '2025-01-01-preview'
 
 
 class BaseAgentTool(BaseTool, ABC):
@@ -22,9 +22,8 @@ class BaseAgentTool(BaseTool, ABC):
     def deployment_name(self) -> str:
         pass
 
-    async def _execute(self, tool_call_params: ToolCallParams) -> str | Message:
-        #TODO:
-        # 1. All the agents that will used as tools will have two parameters in request:
+    async def _execute(self, tool_call_params: ToolCallParams) -> Message:
+        # 1. All the agents that will be used as tools will have two parameters in request:
         #   - `prompt` (the request to agent)
         #   - `propagate_history`, boolean whether we need to propagate the history of communication with called agent
         # 2. Use AsyncDial (api_version='2025-01-01-preview'), call the agent with steaming option.
@@ -56,10 +55,46 @@ class BaseAgentTool(BaseTool, ABC):
         # 6. Return Tool message
         #    ⚠️ Remember, tool message must have tool call id, also don't forget to add `custom_content` since we need
         #       to save properly tool history to choice state later
-        raise NotImplementedError()
+
+        client = AsyncDial(
+            base_url=self.endpoint,
+            api_key=tool_call_params.api_key,
+            api_version=API_VERSION,
+        )
+        chunks = await client.chat.completions.create(
+            messages=self._prepare_messages(tool_call_params),
+            stream=True,
+            deployment_name=self.deployment_name,
+            extra_headers={'x-conversation-id': tool_call_params.conversation_id},
+        )
+
+        content = ''
+        custom_content = CustomContent(attachments=[])
+        async for chunk in chunks:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            if delta.content:
+                if tool_call_params.stage:
+                    tool_call_params.stage.append_content(delta.content)
+                content += delta.content
+            if delta.custom_content:
+                if delta.custom_content.state is not None:
+                    custom_content.state = delta.custom_content.state
+                for attachment in delta.custom_content.attachments or []:
+                    tool_call_params.choice.add_attachment(
+                        Attachment(**attachment.model_dump(exclude_none=True))
+                    )
+
+        return Message(
+            role=Role.TOOL,
+            name=tool_call_params.tool_call.function.name,
+            tool_call_id=tool_call_params.tool_call.id,
+            content=content,
+            custom_content=custom_content,
+        )
 
     def _prepare_messages(self, tool_call_params: ToolCallParams) -> list[dict[str, Any]]:
-        #TODO:
         # In here we will manage the context for the agent that we are going to call.
         # We support two modes:
         #   - One-shot: only one user message to the Agent with prompt
@@ -76,4 +111,33 @@ class BaseAgentTool(BaseTool, ABC):
         #   message. For assistant message you need to make a deepcopy and refactor the state for copied message, instead
         #   of the whole state you need to get from the state value by `self.name`
         # 4. Lastly, add the user message with `prompt` and don't forget about the custom_content
-        raise NotImplementedError()
+        
+        arguments = json.loads(tool_call_params.tool_call.function.arguments)
+        prompt = arguments['prompt']
+        propagate_history = arguments.get('propagate_history', False)
+        if not isinstance(prompt, str) or not isinstance(propagate_history, bool):
+            raise ValueError('prompt must be a string and propagate_history must be a boolean')
+
+        messages: list[dict[str, Any]] = []
+        if propagate_history:
+            previous_user: Message | None = None
+            for message in tool_call_params.messages:
+                if message.role == Role.USER:
+                    previous_user = message
+                elif message.role == Role.ASSISTANT:
+                    state = message.custom_content.state if message.custom_content else None
+                    if previous_user and isinstance(state, dict) and self.name in state:
+                        assistant = deepcopy(message)
+                        assistant.custom_content.state = deepcopy(state[self.name])
+                        messages.append(previous_user.model_dump(exclude_none=True))
+                        messages.append(assistant.model_dump(exclude_none=True))
+                    previous_user = None
+
+        user_message: dict[str, Any] = {'role': Role.USER.value, 'content': prompt}
+        for message in reversed(tool_call_params.messages):
+            if message.role == Role.USER:
+                if message.custom_content:
+                    user_message['custom_content'] = message.custom_content.model_dump(exclude_none=True)
+                break
+        messages.append(user_message)
+        return messages
