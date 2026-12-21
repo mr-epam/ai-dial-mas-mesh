@@ -26,6 +26,7 @@ from task.utils.constants import DIAL_ENDPOINT, DEPLOYMENT_NAME
 
 # raise NotImplementedError()
 class ContentManagementApplication(ChatCompletion):
+
     def __init__(self):
         # self.agent = ContentManagementAgent(name="content-management-agent")
         # self.tools: list[BaseTool] = [
@@ -34,9 +35,9 @@ class ContentManagementApplication(ChatCompletion):
         #     CalculationsAgentTool(),
         #     WebSearchAgentTool(),
         # ]
-        self.tools: list[BaseTool] = self._create_tools()
+        self.tools: list[BaseTool] = []
 
-    def _create_tools(self) -> list[BaseTool]:
+    async def _create_tools(self) -> list[BaseTool]:
         tools: list[BaseTool] = []
         tools.extend([
             FileContentExtractionTool(endpoint=DIAL_ENDPOINT),
@@ -52,6 +53,9 @@ class ContentManagementApplication(ChatCompletion):
         return tools
 
     async def chat_completion(self, request: Request, response: Response) -> None:
+        if not self.tools:
+            self.tools = await self._create_tools()
+
         with response.create_single_choice() as choice:
             agent = ContentManagementAgent(
                 endpoint=DIAL_ENDPOINT,
